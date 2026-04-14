@@ -2,71 +2,30 @@
 #include <sstream>
 #include <algorithm>
 #include <utility>
-#include <ctime>
-#include <iomanip>
-#include <stdexcept>
 #include "../include/client_logger.h"
+#include <not_implemented.h>
 
 std::unordered_map<std::string, std::pair<size_t, std::ofstream>> client_logger::refcounted_stream::_global_streams;
-
-namespace
-{
-
-std::tm utc_tm_now()
-{
-    const std::time_t now = std::time(nullptr);
-    std::tm utc_tm{};
-#if defined(_WIN32)
-    gmtime_s(&utc_tm, &now);
-#else
-    gmtime_r(&now, &utc_tm);
-#endif
-    return utc_tm;
-}
-
-std::string utc_date_string()
-{
-    const std::tm tm = utc_tm_now();
-    std::ostringstream out;
-    out << std::put_time(&tm, "%d.%m.%Y");
-    return out.str();
-}
-
-std::string utc_time_string()
-{
-    const std::tm tm = utc_tm_now();
-    std::ostringstream out;
-    out << std::put_time(&tm, "%H:%M:%S");
-    return out.str();
-}
-
-}
 
 
 logger& client_logger::log(
     const std::string &text,
     logger::severity severity) &
 {
-    auto configured_streams = _output_streams.find(severity);
-    if (configured_streams == _output_streams.end())
-    {
+    std::string log_text = make_format(text, severity);
+
+    auto iter = _output_streams.find(severity);
+    if (iter == _output_streams.end()) {
         return *this;
     }
 
-    const std::string formatted = make_format(text, severity);
-
-    if (configured_streams->second.second)
-    {
-        std::cout << formatted << std::endl;
+    const auto &file_streams = iter->second.first;
+    const bool is_write_to_console = iter->second.second;
+    for (const refcounted_stream& stream : file_streams) {
+        *(stream._stream.second) << log_text << std::endl;
     }
-
-    for (auto &stream: configured_streams->second.first)
-    {
-        stream.open();
-        if (stream._stream.second != nullptr)
-        {
-            *(stream._stream.second) << formatted << std::endl;
-        }
+    if (is_write_to_console) {
+        std::cout << log_text << std::endl;
     }
 
     return *this;
@@ -74,69 +33,45 @@ logger& client_logger::log(
 
 std::string client_logger::make_format(const std::string &message, severity sev) const
 {
-    std::string result;
-    result.reserve(_format.size() + message.size());
-
-    for (size_t i = 0; i < _format.size(); ++i)
-    {
-        if (_format[i] != '%')
-        {
-            result.push_back(_format[i]);
-            continue;
+    std::stringstream res;
+    for (size_t i = 0; i < _format.size(); ++i) {
+        if (_format[i] == '%' && i + 1 < _format.size()) {
+            switch (char_to_flag(_format[i + 1])) {
+                case flag::DATE:
+                    res << current_date_to_string();
+                    break;
+                case flag::TIME:
+                    res << current_time_to_string();
+                    break;
+                case flag::SEVERITY:
+                    res << severity_to_string(sev);
+                    break;
+                case flag::MESSAGE:
+                    res << message;
+                    break;
+                default:
+                    break;
+            }
+            ++i;
+        } else {
+            res << _format[i];
         }
-
-        if (i + 1 >= _format.size())
-        {
-            result.push_back('%');
-            continue;
-        }
-
-        const flag format_flag = char_to_flag(_format[i + 1]);
-        switch (format_flag)
-        {
-            case flag::DATE:
-                result += utc_date_string();
-                break;
-            case flag::TIME:
-                result += utc_time_string();
-                break;
-            case flag::SEVERITY:
-                result += logger::severity_to_string(sev);
-                break;
-            case flag::MESSAGE:
-                result += message;
-                break;
-            case flag::NO_FLAG:
-                result.push_back('%');
-                result.push_back(_format[i + 1]);
-                break;
-        }
-
-        ++i;
     }
 
-    return result;
+    return res.str();
 }
 
 client_logger::client_logger(
-        const std::unordered_map<logger::severity, std::pair<std::forward_list<refcounted_stream>, bool>> &streams,
+        const std::unordered_map<logger::severity, 
+        std::pair<std::forward_list<refcounted_stream>, bool>> &streams,
         std::string format)
-    : _output_streams(streams),
-      _format(std::move(format))
-{
-    for (auto &severity_streams: _output_streams)
-    {
-        for (auto &stream: severity_streams.second.first)
-        {
-            stream.open();
-        }
-    }
-}
+        : _output_streams(streams), _format(std::move(format))
+{}
 
 client_logger::flag client_logger::char_to_flag(char c) noexcept
 {
-    switch (c)
-    {
+    // { DATE, TIME, SEVERITY, MESSAGE, NO_FLAG };
+    switch (c) {
         case 'd':
             return flag::DATE;
         case 't':
@@ -150,213 +85,108 @@ client_logger::flag client_logger::char_to_flag(char c) noexcept
     }
 }
 
-client_logger::client_logger(const client_logger &other)
-    : _output_streams(other._output_streams),
-      _format(other._format)
-{
-    for (auto &severity_streams: _output_streams)
-    {
-        for (auto &stream: severity_streams.second.first)
-        {
-            stream.open();
-        }
-    }
-}
+client_logger::client_logger(const client_logger &other) : _output_streams(other._output_streams), _format(other._format){}
 
 client_logger &client_logger::operator=(const client_logger &other)
 {
-    if (this == &other)
-    {
-        return *this;
+    if (this != &other) {
+        _format = other._format;
+        _output_streams = other._output_streams;
     }
-
-    auto new_streams = other._output_streams;
-    for (auto &severity_streams: new_streams)
-    {
-        for (auto &stream: severity_streams.second.first)
-        {
-            stream.open();
-        }
-    }
-
-    _output_streams = std::move(new_streams);
-    _format = other._format;
-
     return *this;
 }
 
 client_logger::client_logger(client_logger &&other) noexcept
-    : _output_streams(std::move(other._output_streams)),
-      _format(std::move(other._format))
 {
+    _format = std::move(other._format);
+    _output_streams = std::move(other._output_streams);
 }
 
 client_logger &client_logger::operator=(client_logger &&other) noexcept
 {
-    if (this == &other)
-    {
-        return *this;
+    if (this != &other) {
+        _format = std::move(other._format);
+        _output_streams = std::move(other._output_streams);
     }
-
-    _output_streams = std::move(other._output_streams);
-    _format = std::move(other._format);
-
     return *this;
 }
 
 client_logger::~client_logger() noexcept
 {
+    // seems it's okay
 }
 
 client_logger::refcounted_stream::refcounted_stream(const std::string &path)
-    : _stream(path, nullptr)
 {
+    // std::cout << "stream path constructor: " << path << std::endl;
+    _stream.first = path;
+    _stream.second = nullptr;
 }
 
 client_logger::refcounted_stream::refcounted_stream(const client_logger::refcounted_stream &oth)
-    : _stream(oth._stream)
 {
-    if (_stream.second != nullptr)
-    {
-        auto stream_it = _global_streams.find(_stream.first);
-        if (stream_it != _global_streams.end())
-        {
-            ++(stream_it->second.first);
-            _stream.second = &(stream_it->second.second);
+    // std::cout << "stream copy constructor: " << oth._stream.first << std::endl;
+    auto it = _global_streams.find(oth._stream.first);
+    if (it == _global_streams.end()){
+        std::ofstream out;
+        out.open(oth._stream.first);
+        if (out.is_open()) {
+            _global_streams.insert({oth._stream.first, std::make_pair(1, std::move(out))});
+            it = _global_streams.find(oth._stream.first);
+            _stream.first = oth._stream.first;
+            _stream.second = &(it->second.second);
+        } else {
+            throw std::runtime_error("Unable to open file " + oth._stream.first);
         }
+    } else{
+        _global_streams.at(oth._stream.first).first++;
+        _stream.first = oth._stream.first;
+        _stream.second = &(it->second.second);
     }
 }
 
 client_logger::refcounted_stream &
 client_logger::refcounted_stream::operator=(const client_logger::refcounted_stream &oth)
 {
-    if (this == &oth)
-    {
-        return *this;
-    }
-
-    if (_stream.second != nullptr)
-    {
-        auto current_it = _global_streams.find(_stream.first);
-        if (current_it != _global_streams.end())
-        {
-            if (current_it->second.first > 0)
-            {
-                --(current_it->second.first);
-            }
-            if (current_it->second.first == 0)
-            {
-                current_it->second.second.close();
-                _global_streams.erase(current_it);
-            }
+    // std::cout << "stream assign copy constructor: " << oth._stream.first << std::endl;
+    if (this != &oth) {
+        _global_streams.at(_stream.first).first--;
+        if (_global_streams.at(_stream.first).first == 0) {
+            _global_streams.at(_stream.first).second.close();
+            _global_streams.erase(_stream.first);
         }
+
+        _stream.first = oth._stream.first;
+        _stream.second = oth._stream.second;
+        _global_streams.at(_stream.first).first++;
     }
-
-    _stream = oth._stream;
-
-    if (_stream.second != nullptr)
-    {
-        auto next_it = _global_streams.find(_stream.first);
-        if (next_it != _global_streams.end())
-        {
-            ++(next_it->second.first);
-            _stream.second = &(next_it->second.second);
-        }
-        else
-        {
-            _stream.second = nullptr;
-        }
-    }
-
     return *this;
 }
 
 client_logger::refcounted_stream::refcounted_stream(client_logger::refcounted_stream &&oth) noexcept
-    : _stream(std::move(oth._stream))
 {
-    oth._stream.second = nullptr;
+    _stream = std::move(oth._stream);
+    oth._stream = {"", nullptr};
 }
 
 client_logger::refcounted_stream &client_logger::refcounted_stream::operator=(client_logger::refcounted_stream &&oth) noexcept
 {
-    if (this == &oth)
-    {
-        return *this;
+    if (this != &oth) {
+        _stream = std::move(oth._stream);
+        oth._stream = {"", nullptr};
     }
-
-    if (_stream.second != nullptr)
-    {
-        auto current_it = _global_streams.find(_stream.first);
-        if (current_it != _global_streams.end())
-        {
-            if (current_it->second.first > 0)
-            {
-                --(current_it->second.first);
-            }
-            if (current_it->second.first == 0)
-            {
-                current_it->second.second.close();
-                _global_streams.erase(current_it);
-            }
-        }
-    }
-
-    _stream = std::move(oth._stream);
-    oth._stream.second = nullptr;
-
     return *this;
-}
-
-void client_logger::refcounted_stream::open()
-{
-    if (_stream.second != nullptr)
-    {
-        return;
-    }
-
-    auto stream_it = _global_streams.find(_stream.first);
-    if (stream_it == _global_streams.end())
-    {
-        auto inserted = _global_streams.emplace(
-            _stream.first,
-            std::make_pair(
-                static_cast<size_t>(0),
-                std::ofstream(_stream.first, std::ios::app)));
-
-        if (!inserted.first->second.second.is_open())
-        {
-            _global_streams.erase(inserted.first);
-            throw std::runtime_error("Failed to open log file stream: " + _stream.first);
-        }
-
-        stream_it = inserted.first;
-    }
-
-    ++(stream_it->second.first);
-    _stream.second = &(stream_it->second.second);
 }
 
 client_logger::refcounted_stream::~refcounted_stream()
 {
-    if (_stream.second == nullptr)
-    {
-        return;
+    // std::cout << "stream destructor: " << _stream.first << std::endl;
+    if (_stream.second) {
+        _global_streams.at(_stream.first).first--;
+        if (_global_streams.at(_stream.first).first == 0) {
+            _global_streams.at(_stream.first).second.close();
+            _global_streams.erase(_stream.first);
+        }
     }
 
-    auto stream_it = _global_streams.find(_stream.first);
-    if (stream_it == _global_streams.end())
-    {
-        return;
-    }
-
-    if (stream_it->second.first > 0)
-    {
-        --(stream_it->second.first);
-    }
-
-    if (stream_it->second.first == 0)
-    {
-        stream_it->second.second.close();
-        _global_streams.erase(stream_it);
-    }
 }

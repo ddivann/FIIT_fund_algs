@@ -9,8 +9,7 @@
 
 class client_logger_builder;
 
-class client_logger final:
-    public logger
+class client_logger final : public logger
 {
 private:
     //region refcounted_stream

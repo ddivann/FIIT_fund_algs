@@ -2628,13 +2628,35 @@ binary_search_tree<tkey, tvalue, compare, tag>::crend_postfix() const noexcept
 template<typename tkey, typename tvalue, compator<tkey> compare, typename tag>
 void binary_search_tree<tkey, tvalue, compare, tag>::small_left_rotation(node *&subtree_root) noexcept
 {
-    throw not_implemented("template<typename tkey, typename tvalue, compator<tkey> compare, typename tag> void binary_search_tree<tkey, tvalue, compare, tag>::small_left_rotation(node *&subtree_root) noexcept", "your code should be here...");
+    if (!subtree_root || !subtree_root->right_subtree) return;
+    
+    node* right_child = subtree_root->right_subtree;
+    node* right_left = right_child->left_subtree;
+
+    if (right_left) right_left->parent = subtree_root;
+    right_child->parent = subtree_root->parent;
+    subtree_root->parent = right_child;
+
+    subtree_root->right_subtree = right_left;
+    right_child->left_subtree = subtree_root;
+    subtree_root = right_child;
 }
 
 template<typename tkey, typename tvalue, compator<tkey> compare, typename tag>
 void binary_search_tree<tkey, tvalue, compare, tag>::small_right_rotation(node *&subtree_root) noexcept
 {
-    throw not_implemented("template<typename tkey, typename tvalue, compator<tkey> compare, typename tag> void binary_search_tree<tkey, tvalue, compare, tag>::small_right_rotation(node *&subtree_root) noexcept", "your code should be here...");
+    if (!subtree_root || !subtree_root->left_subtree) return;
+    
+    node* left_child = subtree_root->left_subtree;
+    node* left_right = left_child->right_subtree;
+
+    if (left_right) left_right->parent = subtree_root;
+    left_child->parent = subtree_root->parent;
+    subtree_root->parent = left_child;
+
+    subtree_root->left_subtree = left_right;
+    left_child->right_subtree = subtree_root;
+    subtree_root = left_child;
 }
 
 template<typename tkey, typename tvalue, compator<tkey> compare, typename tag>

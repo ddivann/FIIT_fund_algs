@@ -29,7 +29,8 @@ public:
         client_logger_builder const &other) =delete;
 
     client_logger_builder(
-        client_logger_builder &&other) noexcept =default;
+        client_logger_builder &&other) no
+        except =default;
 
     client_logger_builder &operator=(
         client_logger_builder &&other) noexcept =default;
